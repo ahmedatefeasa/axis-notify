@@ -29,7 +29,7 @@ object Store {
         val pm = Regex("01[0125]\\d{8}").find(t)
         val phone = pm?.value ?: ""
         val name = (if (pm != null) t.substring(pm.range.last + 1) else t.substringAfterLast(" من ", ""))
-            .trim().trimEnd('.', '…').trim()
+            .split(Regex("\\.\\s|رصيدك|Your balance", RegexOption.IGNORE_CASE))[0].trim().trimEnd('.', '…').trim()
         return Tx(name, phone, amount, System.currentTimeMillis(), text)
     }
 }
