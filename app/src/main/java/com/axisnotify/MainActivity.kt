@@ -1,46 +1,112 @@
 package com.axisnotify
 
 import android.app.Activity
-import android.content.Intent
+import android.app.AlertDialog
+import android.content.*
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.text.format.DateUtils
+import android.view.Gravity
+import android.view.View
 import android.widget.*
+import java.util.*
 
 class MainActivity : Activity() {
-    private lateinit var logView: TextView
+    private val bg = Color.parseColor("#0F1115"); private val card = Color.parseColor("#1A1D24")
+    private val accent = Color.parseColor("#22C55E"); private val muted = Color.parseColor("#8B93A7")
+    private lateinit var list: LinearLayout; private lateinit var todayTv: TextView
+    private lateinit var countTv: TextView; private lateinit var status: TextView
+    private val rx = object : BroadcastReceiver() { override fun onReceive(c: Context?, i: Intent?) = render() }
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+    private fun box(color: Int, r: Int = 16) = GradientDrawable().apply { setColor(color); cornerRadius = dp(r).toFloat() }
+    private fun tv(s: String, size: Float, color: Int = Color.WHITE, bold: Boolean = false) = TextView(this).apply {
+        text = s; textSize = size; setTextColor(color); if (bold) typeface = Typeface.DEFAULT_BOLD
+    }
 
     override fun onCreate(s: Bundle?) {
         super.onCreate(s)
-        val p = Tg.prefs(this)
-        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 40, 40, 40) }
-        fun field(hint: String, key: String, def: String) = EditText(this).apply {
-            this.hint = hint; setText(p.getString(key, def)); col.addView(this)
-        }
-        fun btn(t: String, f: () -> Unit) = col.addView(Button(this).apply { text = t; setOnClickListener { f() } })
+        window.statusBarColor = bg
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg); setPadding(dp(16), dp(16), dp(16), 0); layoutDirection = View.LAYOUT_DIRECTION_RTL }
 
-        col.addView(TextView(this).apply { text = "Axis Pay → Telegram"; textSize = 22f })
-        val token = field("Bot Token", "token", "")
-        val chat = field("Chat ID", "chat", "")
-        val pkg = field("App package filter (e.g. axis)", "pkg", "axis")
-        btn("حفظ") {
-            p.edit().putString("token", token.text.toString().trim()).putString("chat", chat.text.toString().trim())
-                .putString("pkg", pkg.text.toString().trim()).apply()
-            Toast.makeText(this, "تم الحفظ", Toast.LENGTH_SHORT).show()
-        }
-        btn("1) تفعيل صلاحية قراءة الإشعارات") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
-        btn("2) إلغاء تحسين البطارية") {
-            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
-        }
-        btn("إرسال رسالة تجربة") { Tg.send(this, "✅ تجربة من Axis Notify") }
-        btn("تحديث السجل") { refresh() }
-        col.addView(TextView(this).apply { text = "آخر الإشعارات (التطبيق | العنوان | النص):" })
-        logView = TextView(this).apply { textSize = 11f }
-        col.addView(logView)
-        setContentView(ScrollView(this).apply { addView(col) })
-        refresh()
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        top.addView(tv("التحويلات", 24f, bold = true), LinearLayout.LayoutParams(0, -2, 1f))
+        top.addView(tv("⚙", 24f).apply { setPadding(dp(12), 0, dp(4), 0); setOnClickListener { settings() } })
+        root.addView(top)
+        status = tv("", 13f).apply { setPadding(0, dp(4), 0, dp(12)); setOnClickListener { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } }
+        root.addView(status)
+
+        val sum = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = box(Color.parseColor("#14532D"), 20); setPadding(dp(20), dp(18), dp(20), dp(18)) }
+        sum.addView(tv("إجمالي النهارده", 14f, Color.parseColor("#BBF7D0")))
+        todayTv = tv("0 ج", 34f, bold = true); sum.addView(todayTv)
+        countTv = tv("", 13f, Color.parseColor("#BBF7D0")); sum.addView(countTv)
+        root.addView(sum)
+        root.addView(tv("آخر التحويلات", 15f, muted).apply { setPadding(dp(4), dp(18), 0, dp(8)) })
+
+        list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(16)) }
+        root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        setContentView(root)
+        if (Tg.prefs(this).getString("token", "").isNullOrEmpty()) settings()
     }
 
-    private fun refresh() { logView.text = Tg.prefs(this).getString("log", "") }
-    override fun onResume() { super.onResume(); if (::logView.isInitialized) refresh() }
+    override fun onResume() {
+        super.onResume(); render()
+        val f = IntentFilter("com.axisnotify.NEW")
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(rx, f, RECEIVER_NOT_EXPORTED) else registerReceiver(rx, f)
+    }
+    override fun onPause() { super.onPause(); unregisterReceiver(rx) }
+
+    private fun fmt(a: Double) = if (a % 1.0 == 0.0) "%,d".format(a.toLong()) else "%,.2f".format(a)
+
+    private fun render() {
+        val on = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")?.contains(packageName) == true
+        status.text = if (on) "● شغال ويتابع الإشعارات" else "● متوقف — اضغط هنا لتفعيل صلاحية الإشعارات"
+        status.setTextColor(if (on) accent else Color.parseColor("#F87171"))
+
+        val txs = Store.all(this)
+        val today = txs.filter { DateUtils.isToday(it.time) }
+        todayTv.text = fmt(today.sumOf { it.amount }) + " ج"
+        countTv.text = "${today.size} تحويل النهارده • ${txs.size} إجمالي"
+
+        list.removeAllViews()
+        if (txs.isEmpty()) list.addView(tv("لسه مفيش تحويلات", 14f, muted).apply { gravity = Gravity.CENTER; setPadding(0, dp(40), 0, 0) })
+        for (t in txs.take(200)) {
+            val row = LinearLayout(this).apply { background = box(card); setPadding(dp(16), dp(14), dp(16), dp(14)); gravity = Gravity.CENTER_VERTICAL }
+            val info = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            info.addView(tv(t.name.ifEmpty { "بدون اسم" }, 15f, bold = true).apply { maxLines = 1 })
+            info.addView(tv(t.phone.ifEmpty { "-" }, 13f, muted))
+            info.addView(tv(DateUtils.getRelativeTimeSpanString(t.time).toString(), 11f, muted))
+            row.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(tv("+" + fmt(t.amount), 18f, accent, true))
+            row.setOnClickListener {
+                (getSystemService(CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("phone", t.phone))
+                Toast.makeText(this, "اتنسخ الرقم", Toast.LENGTH_SHORT).show()
+            }
+            list.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+        }
+    }
+
+    private fun settings() {
+        val p = Tg.prefs(this)
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        fun field(h: String, k: String, d: String) = EditText(this).apply { hint = h; setText(p.getString(k, d)); col.addView(this) }
+        val token = field("Bot Token", "token", ""); val chat = field("Chat ID", "chat", ""); val pkg = field("فلتر التطبيق", "pkg", "axis")
+        fun btn(t: String, f: () -> Unit) = col.addView(Button(this).apply { text = t; isAllCaps = false; setOnClickListener { f() } })
+        btn("صلاحية قراءة الإشعارات") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+        btn("إلغاء تحسين البطارية") { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
+        btn("إرسال رسالة تجربة للبوت") {
+            p.edit().putString("token", token.text.toString().trim()).putString("chat", chat.text.toString().trim()).apply()
+            Tg.send(this, "✅ Axis Notify متوصل"); Toast.makeText(this, "اتبعتت، شوف البوت", Toast.LENGTH_SHORT).show()
+        }
+        AlertDialog.Builder(this).setTitle("الإعدادات").setView(ScrollView(this).apply { addView(col) })
+            .setPositiveButton("حفظ") { _, _ ->
+                p.edit().putString("token", token.text.toString().trim()).putString("chat", chat.text.toString().trim())
+                    .putString("pkg", pkg.text.toString().trim()).apply(); render()
+            }.setNegativeButton("إلغاء", null).show()
+    }
 }
