@@ -43,6 +43,7 @@ object Tg {
     }.start()
 
     /** Heartbeat + retry anything queued. Returns true if the bot answered. */
+    var lastCode = 0
     fun ping(c: Context): Boolean {
         val ok = post(c, "/axis-heartbeat", "")
         prefs(c).edit().putBoolean("online", ok).apply()
@@ -58,7 +59,8 @@ object Tg {
         con.setRequestProperty("X-Ingest-Token", key(c))
         con.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
         con.outputStream.use { it.write(body.toByteArray()) }
-        val ok = con.responseCode in 200..299
+        lastCode = con.responseCode
+        val ok = lastCode in 200..299
         con.disconnect(); ok
-    } catch (e: Exception) { false }
+    } catch (e: Exception) { lastCode = -1; false }
 }

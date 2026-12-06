@@ -20,12 +20,16 @@ object Sec {
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
         }.generateKey()
     }
+    // Some devices have a broken Keystore: fall back to plain storage instead of losing the token.
     fun enc(s: String): String {
         if (s.isEmpty()) return ""
-        val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
-        return Base64.encodeToString(c.iv + c.doFinal(s.toByteArray()), Base64.NO_WRAP)
+        return try {
+            val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, key()) }
+            val out = Base64.encodeToString(c.iv + c.doFinal(s.toByteArray()), Base64.NO_WRAP)
+            if (dec(out) == s) out else "plain:$s"
+        } catch (e: Exception) { "plain:$s" }
     }
-    fun dec(s: String): String = try {
+    fun dec(s: String): String = if (s.startsWith("plain:")) s.removePrefix("plain:") else try {
         val b = Base64.decode(s, Base64.NO_WRAP)
         val c = Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, b, 0, 12)) }
         String(c.doFinal(b, 12, b.size - 12))

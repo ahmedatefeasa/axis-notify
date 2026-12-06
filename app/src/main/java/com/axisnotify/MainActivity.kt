@@ -104,7 +104,11 @@ class MainActivity : Activity() {
         btn("صلاحية قراءة الإشعارات") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         btn("إلغاء تحسين البطارية") { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
         btn("اختبار الاتصال بالبوت") {
-            save(); Thread { val ok = Tg.ping(this); runOnUiThread { render(); Toast.makeText(this, if (ok) "✅ متوصل بالبوت" else "❌ مش متوصل، راجع الرابط والتوكن", Toast.LENGTH_LONG).show() } }.start()
+            save(); Thread { val ok = Tg.ping(this); runOnUiThread { render(); val n = Tg.key(this).length
+                val msg = when { ok -> "✅ متوصل بالبوت"; n == 0 -> "❌ التوكن فاضي، اكتبه واضغط اختبار تاني"
+                    Tg.lastCode == 404 || Tg.lastCode == 401 -> "❌ البوت رفض التوكن (طوله $n حرف). اتأكد إنه نفس AXIS_INGEST_TOKEN بالظبط"
+                    Tg.lastCode == -1 -> "❌ مفيش اتصال بالنت أو الرابط غلط"; else -> "❌ البوت رد بكود ${Tg.lastCode}" }
+                AlertDialog.Builder(this).setMessage(msg).setPositiveButton("تمام", null).show() } }.start()
         }
         AlertDialog.Builder(this).setTitle("الإعدادات").setView(ScrollView(this).apply { addView(col) })
             .setPositiveButton("حفظ") { _, _ -> save(); render() }.setNegativeButton("إلغاء", null).show()
