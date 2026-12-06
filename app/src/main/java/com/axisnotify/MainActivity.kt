@@ -51,7 +51,7 @@ class MainActivity : Activity() {
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(16)) }
         root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
-        if (Tg.prefs(this).getString("key", "").isNullOrEmpty()) settings()
+        if (Tg.key(this).isEmpty()) settings()
     }
 
     override fun onResume() {
@@ -98,8 +98,8 @@ class MainActivity : Activity() {
         val p = Tg.prefs(this)
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
         fun field(h: String, k: String, d: String) = EditText(this).apply { hint = h; setText(p.getString(k, d)); col.addView(this) }
-        val url = field("رابط البوت", "url", Tg.DEF_URL); val key = field("Ingest Token (AXIS_INGEST_TOKEN)", "key", ""); val pkg = field("فلتر التطبيق", "pkg", "axis")
-        fun save() = p.edit().putString("url", url.text.toString().trim()).putString("key", key.text.toString().trim()).putString("pkg", pkg.text.toString().trim()).apply()
+        val url = field("رابط البوت", "url", Tg.DEF_URL); val key = EditText(this).apply { hint = "Ingest Token (AXIS_INGEST_TOKEN)"; setText(Tg.key(this@MainActivity)); inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD; col.addView(this) }; val pkg = field("فلتر التطبيق", "pkg", "axis")
+        fun save() = p.edit().putString("url", url.text.toString().trim()).putString("pkg", pkg.text.toString().trim()).apply().also { Tg.setKey(this, key.text.toString()) }
         fun btn(t: String, f: () -> Unit) = col.addView(Button(this).apply { text = t; isAllCaps = false; setOnClickListener { f() } })
         btn("صلاحية قراءة الإشعارات") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         btn("إلغاء تحسين البطارية") { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
