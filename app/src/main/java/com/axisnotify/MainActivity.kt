@@ -51,7 +51,7 @@ class MainActivity : Activity() {
         list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(16)) }
         root.addView(ScrollView(this).apply { addView(list) }, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
-        if (Tg.prefs(this).getString("token", "").isNullOrEmpty()) settings()
+        if (Tg.prefs(this).getString("key", "").isNullOrEmpty()) settings()
     }
 
     override fun onResume() {
@@ -65,8 +65,11 @@ class MainActivity : Activity() {
 
     private fun render() {
         val on = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")?.contains(packageName) == true
-        status.text = if (on) "● شغال ويتابع الإشعارات" else "● متوقف — اضغط هنا لتفعيل صلاحية الإشعارات"
-        status.setTextColor(if (on) accent else Color.parseColor("#F87171"))
+        val p = Tg.prefs(this); val net = p.getBoolean("online", false); val pend = p.getInt("pending", 0)
+        status.text = when { !on -> "● متوقف — اضغط هنا لتفعيل صلاحية الإشعارات"
+            !net -> "● شغال بس البوت مش متوصل" + (if (pend > 0) " ($pend مستني)" else "")
+            else -> "● شغال ومتوصل بالبوت" + (if (pend > 0) " ($pend مستني)" else "") }
+        status.setTextColor(if (on && net) accent else if (on) Color.parseColor("#FBBF24") else Color.parseColor("#F87171"))
 
         val txs = Store.all(this)
         val today = txs.filter { DateUtils.isToday(it.time) }
@@ -95,18 +98,15 @@ class MainActivity : Activity() {
         val p = Tg.prefs(this)
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
         fun field(h: String, k: String, d: String) = EditText(this).apply { hint = h; setText(p.getString(k, d)); col.addView(this) }
-        val token = field("Bot Token", "token", ""); val chat = field("Chat ID", "chat", ""); val pkg = field("فلتر التطبيق", "pkg", "axis")
+        val url = field("رابط البوت", "url", Tg.DEF_URL); val key = field("Ingest Token (AXIS_INGEST_TOKEN)", "key", ""); val pkg = field("فلتر التطبيق", "pkg", "axis")
+        fun save() = p.edit().putString("url", url.text.toString().trim()).putString("key", key.text.toString().trim()).putString("pkg", pkg.text.toString().trim()).apply()
         fun btn(t: String, f: () -> Unit) = col.addView(Button(this).apply { text = t; isAllCaps = false; setOnClickListener { f() } })
         btn("صلاحية قراءة الإشعارات") { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
         btn("إلغاء تحسين البطارية") { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) }
-        btn("إرسال رسالة تجربة للبوت") {
-            p.edit().putString("token", token.text.toString().trim()).putString("chat", chat.text.toString().trim()).apply()
-            Tg.send(this, "✅ Axis Notify متوصل"); Toast.makeText(this, "اتبعتت، شوف البوت", Toast.LENGTH_SHORT).show()
+        btn("اختبار الاتصال بالبوت") {
+            save(); Thread { val ok = Tg.ping(this); runOnUiThread { render(); Toast.makeText(this, if (ok) "✅ متوصل بالبوت" else "❌ مش متوصل، راجع الرابط والتوكن", Toast.LENGTH_LONG).show() } }.start()
         }
         AlertDialog.Builder(this).setTitle("الإعدادات").setView(ScrollView(this).apply { addView(col) })
-            .setPositiveButton("حفظ") { _, _ ->
-                p.edit().putString("token", token.text.toString().trim()).putString("chat", chat.text.toString().trim())
-                    .putString("pkg", pkg.text.toString().trim()).apply(); render()
-            }.setNegativeButton("إلغاء", null).show()
+            .setPositiveButton("حفظ") { _, _ -> save(); render() }.setNegativeButton("إلغاء", null).show()
     }
 }

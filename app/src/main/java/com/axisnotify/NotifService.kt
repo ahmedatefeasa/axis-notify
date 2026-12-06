@@ -3,11 +3,17 @@ package com.axisnotify
 import android.app.Notification
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import java.text.SimpleDateFormat
-import java.util.*
+import android.os.Handler
+import android.os.Looper
 
 class NotifService : NotificationListenerService() {
     private val recent = ArrayDeque<String>()
+    private val h = Handler(Looper.getMainLooper())
+    private val beat = object : Runnable {
+        override fun run() { Thread { Tg.ping(this@NotifService) }.start(); h.postDelayed(this, 10 * 60 * 1000L) }
+    }
+    override fun onListenerConnected() { h.removeCallbacks(beat); h.post(beat) }
+    override fun onListenerDisconnected() { h.removeCallbacks(beat); requestRebind(android.content.ComponentName(this, NotifService::class.java)) }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val filter = Tg.prefs(this).getString("pkg", "axis")!!.trim().lowercase()
@@ -19,11 +25,8 @@ class NotifService : NotificationListenerService() {
         if (recent.contains(key)) return
         recent.addLast(key); if (recent.size > 50) recent.removeFirst()
 
-        val tx = Store.parse(body) ?: return
-        Store.add(this, tx)
-        val amt = if (tx.amount % 1.0 == 0.0) tx.amount.toLong().toString() else tx.amount.toString()
-        val time = SimpleDateFormat("hh:mm a  dd/MM", Locale("ar")).format(Date(tx.time))
-        Tg.send(this, "💰 $title\n👤 ${tx.name.ifEmpty { "-" }}\n📱 ${tx.phone.ifEmpty { "-" }}\n💵 $amt جنيه\n🕒 $time\n#TX|${tx.phone}|$amt")
+        Tg.send(this, title, body)  // the bot parses, matches and activates
+        Store.parse(body)?.let { Store.add(this, it) }
         sendBroadcast(android.content.Intent("com.axisnotify.NEW").setPackage(packageName))
     }
 }

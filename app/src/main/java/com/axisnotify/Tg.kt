@@ -2,32 +2,50 @@ package com.axisnotify
 
 import android.content.Context
 import org.json.JSONArray
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 
+/** Relays notifications to the Cloudflare bot (/axis-notify), queueing them when offline. */
 object Tg {
+    const val DEF_URL = "https://telegram-reply-bot.ahmadatefeasa2006.workers.dev"
     fun prefs(c: Context) = c.getSharedPreferences("cfg", Context.MODE_PRIVATE)
+    private fun base(c: Context) = prefs(c).getString("url", DEF_URL)!!.trim().trimEnd('/')
+    private fun key(c: Context) = prefs(c).getString("key", "")!!.trim()
 
-    /** Send a message; on failure queue it and retry later. */
-    fun send(c: Context, text: String) = Thread {
+    @Synchronized private fun flush(c: Context, add: JSONObject?) {
         val p = prefs(c)
-        val queue = JSONArray(p.getString("queue", "[]"))
-        queue.put(text)
+        val q = JSONArray(p.getString("queue", "[]")); if (add != null) q.put(add)
         val left = JSONArray()
-        for (i in 0 until queue.length()) {
-            val m = queue.getString(i)
-            if (!post(p.getString("token", "")!!, p.getString("chat", "")!!, m)) left.put(m)
+        for (i in 0 until q.length()) {
+            val o = q.getJSONObject(i)
+            if (!post(c, "/axis-notify", "text=" + enc(o.optString("text")) + "&title=" + enc(o.optString("title")) + "&ts=" + enc(o.optString("ts")))) left.put(o)
         }
-        p.edit().putString("queue", left.toString()).apply()
+        p.edit().putString("queue", left.toString()).putInt("pending", left.length()).apply()
+    }
+
+    fun send(c: Context, title: String, text: String) = Thread {
+        flush(c, JSONObject().put("title", title).put("text", text).put("ts", System.currentTimeMillis().toString()))
     }.start()
 
-    private fun post(token: String, chat: String, text: String): Boolean = try {
-        val con = URL("https://api.telegram.org/bot$token/sendMessage").openConnection() as HttpURLConnection
-        con.requestMethod = "POST"; con.doOutput = true; con.connectTimeout = 15000; con.readTimeout = 15000
-        val body = "chat_id=" + URLEncoder.encode(chat, "UTF-8") + "&text=" + URLEncoder.encode(text, "UTF-8")
+    /** Heartbeat + retry anything queued. Returns true if the bot answered. */
+    fun ping(c: Context): Boolean {
+        val ok = post(c, "/axis-heartbeat", "")
+        prefs(c).edit().putBoolean("online", ok).apply()
+        if (ok) flush(c, null)
+        return ok
+    }
+
+    private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
+
+    private fun post(c: Context, path: String, body: String): Boolean = try {
+        val con = URL(base(c) + path).openConnection() as HttpURLConnection
+        con.requestMethod = "POST"; con.doOutput = true; con.connectTimeout = 15000; con.readTimeout = 20000
+        con.setRequestProperty("X-Ingest-Token", key(c))
+        con.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
         con.outputStream.use { it.write(body.toByteArray()) }
-        val ok = con.responseCode == 200
+        val ok = con.responseCode in 200..299
         con.disconnect(); ok
     } catch (e: Exception) { false }
 }
