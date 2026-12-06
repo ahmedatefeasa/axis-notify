@@ -18,6 +18,7 @@ class NotifService : NotificationListenerService() {
     // Every 3 min: heartbeat, retry queued sends, and re-scan the shade for anything missed.
     private val beat = object : Runnable {
         override fun run() {
+            Tg.prefs(this@NotifService).edit().putLong("svc_beat", System.currentTimeMillis()).apply()
             Thread { Tg.ping(this@NotifService) }.start()
             scan()
             h.postDelayed(this, 3 * 60 * 1000L)

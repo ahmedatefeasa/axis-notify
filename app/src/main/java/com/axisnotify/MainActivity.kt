@@ -63,15 +63,29 @@ class MainActivity : Activity() {
     }
     override fun onPause() { super.onPause(); unregisterReceiver(rx) }
 
+    /** Force Android to re-bind the listener (Honor often leaves it unbound after updates/freezes). */
+    private fun rebind() {
+        val cn = ComponentName(this, NotifService::class.java)
+        try {
+            packageManager.setComponentEnabledSetting(cn, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, android.content.pm.PackageManager.DONT_KILL_APP)
+            packageManager.setComponentEnabledSetting(cn, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED, android.content.pm.PackageManager.DONT_KILL_APP)
+            android.service.notification.NotificationListenerService.requestRebind(cn)
+        } catch (e: Exception) { }
+        status.postDelayed({ render() }, 8000)
+    }
+
     private fun fmt(a: Double) = if (a % 1.0 == 0.0) "%,d".format(a.toLong()) else "%,.2f".format(a)
 
     private fun render() {
         val on = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")?.contains(packageName) == true
         val p = Tg.prefs(this); val net = p.getBoolean("online", false); val pend = p.getInt("pending", 0)
+        val alive = System.currentTimeMillis() - p.getLong("svc_beat", 0) < 7 * 60 * 1000L
+        if (on && !alive) rebind()
         status.text = when { !on -> "● متوقف — اضغط هنا لتفعيل صلاحية الإشعارات"
+            !alive -> "● الخدمة كانت واقفة، بيعاد تشغيلها… لو فضلت كده اقفل صلاحية الإشعارات وافتحها"
             !net -> "● شغال بس البوت مش متوصل" + (if (pend > 0) " ($pend مستني)" else "")
             else -> "● شغال ومتوصل بالبوت" + (if (pend > 0) " ($pend مستني)" else "") }
-        status.setTextColor(if (on && net) accent else if (on) Color.parseColor("#FBBF24") else Color.parseColor("#F87171"))
+        status.setTextColor(if (on && net && alive) accent else if (on) Color.parseColor("#FBBF24") else Color.parseColor("#F87171"))
 
         val txs = Store.all(this)
         val today = txs.filter { DateUtils.isToday(it.time) }
